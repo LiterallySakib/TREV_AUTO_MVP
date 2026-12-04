@@ -1,0 +1,51 @@
+name: fsds-ros2
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fsds-ros2-dev:humble
+    command: sleep infinity
+    stdin_open: true
+    tty: true
+    init: true
+    environment:
+      FSDS_HOST: ${FSDS_HOST:-host.docker.internal}
+      FSDS_TAG: v2.2.0
+      ROS_DISTRO: humble
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      DISPLAY: ":1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      QT_X11_NO_MITSHM: "1"
+      VNC_RESOLUTION: "1440x768x16"
+      VNC_PASSWORD: vscode
+      XDG_RUNTIME_DIR: /tmp/runtime-root
+    ports:
+      - "6080:6080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ..:/workspaces/fsds_ros2
+      # Initial setup lives on these named volumes. docker compose stop/down keeps them.
+      # docker compose down -v deletes them and bootstrap must be run again.
+      # FSDS checkout, AirLib, and the built ROS 2 bridge. The launch file hardcodes this path.
+      - fsds-src:/root/Formula-Student-Driverless-Simulator
+      # Optional Linux simulator binary.
+      - fsds-sim:/opt/fsds
+      # Colcon output for ws/. Stays on a Linux volume so Windows bind-mount I/O does not slow the build.
+      - ros-build:/workspaces/fsds_ros2/ws/build
+      - ros-install:/workspaces/fsds_ros2/ws/install
+      - ros-log:/workspaces/fsds_ros2/ws/log
+
+volumes:
+  fsds-src:
+    name: fsds_ros2_fsds_src
+  fsds-sim:
+    name: fsds_ros2_fsds_sim
+  ros-build:
+    name: fsds_ros2_ws_build
+  ros-install:
+    name: fsds_ros2_ws_install
+  ros-log:
+    name: fsds_ros2_ws_log
