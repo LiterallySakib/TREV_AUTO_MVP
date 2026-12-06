@@ -150,19 +150,29 @@ ros2 run rqt_image_view rqt_image_view /fsds/cam1/image_color
 
 A host terminal does not have `rqt_graph`.
 
-| Topic | Message |
-| --- | --- |
-| `/imu` | `sensor_msgs/msg/Imu` |
-| `/gps` | `sensor_msgs/msg/NavSatFix` |
-| `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` |
-| `/wheel_states` | `fs_msgs/msg/WheelStates` |
-| `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` |
-| `/fsds/cam1/image_color`, `/fsds/cam2/image_color` | `sensor_msgs/msg/Image` |
-| `/signal/go` | `fs_msgs/msg/GoSignal` |
-| `/testing_only/odom` | `nav_msgs/msg/Odometry` |
-| `/testing_only/track` | `fs_msgs/msg/Track` |
-| `/control_command` | `fs_msgs/msg/ControlCommand` (you publish this) |
-| `/reset` | `fs_msgs/srv/Reset` |
+**FSDS** topics come from the bridge. **Ours** are the perception graph.
+
+| Source | Topic | Message | Output |
+| --- | --- | --- | --- |
+| **FSDS** | `/imu` | `sensor_msgs/msg/Imu` | Linear acceleration and angular velocity of the car. |
+| **FSDS** | `/gps` | `sensor_msgs/msg/NavSatFix` | Latitude, longitude, and altitude. |
+| **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Ground speed of the car. |
+| **FSDS** | `/wheel_states` | `fs_msgs/msg/WheelStates` | Per-wheel rpm, rotation angle, and steering angle. |
+| **FSDS** | `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` | Raw lidar points. The perception graph reads `/lidar/Lidar1`. |
+| **FSDS** | `/fsds/cam1/image_color` | `sensor_msgs/msg/Image` | Left camera image. Mono uses this, and stereo uses it as the left image. |
+| **FSDS** | `/fsds/cam2/image_color` | `sensor_msgs/msg/Image` | Right camera image for the stereo pipeline. |
+| **FSDS** | `/fsds/cam1/camera_info`, `/fsds/cam2/camera_info` | `sensor_msgs/msg/CameraInfo` | Camera intrinsics for the matching image. |
+| **FSDS** | `/signal/go` | `fs_msgs/msg/GoSignal` | Mission name and track name when the run starts. |
+| **FSDS** | `/testing_only/odom` | `nav_msgs/msg/Odometry` | Ground-truth pose of the car. Testing only. |
+| **FSDS** | `/testing_only/track` | `fs_msgs/msg/Track` | Ground-truth cone positions and colors. Testing only. |
+| **FSDS** | `/control_command` | `fs_msgs/msg/ControlCommand` | Throttle, steering, and brake. The bridge applies this to the car. `cone_output` advertises the topic for planning to publish later. |
+| **FSDS** | `/reset` | `fs_msgs/srv/Reset` | Service that resets the car. |
+| **Ours** | `/perception/lidar/ground_filtered` | `fsds_perception_msgs/msg/GroundFiltered` | Lidar cloud after RANSAC ground removal. No fields yet. |
+| **Ours** | `/perception/lidar/cone_filtered` | `fsds_perception_msgs/msg/ConeFiltered` | Cone clusters after DBSCAN. No fields yet. |
+| **Ours** | `/perception/lidar/cones` | `fsds_perception_msgs/msg/LidarCones` | Cones reconstructed from the lidar clusters. No fields yet. |
+| **Ours** | `/perception/mono/cones` | `fsds_perception_msgs/msg/MonoCones` | Cones from YOLO, RektNet, and PnP. No fields yet. |
+| **Ours** | `/perception/stereo/cones` | `fsds_perception_msgs/msg/StereoCones` | Cones from SIFT and the ZED SDK. No fields yet. |
+| **Ours** | `/perception/ekf/cones` | `fsds_perception_msgs/msg/EkfCones` | Fused cones: 3D coordinates relative to the car, plus color. No fields yet. |
 
 One throttle command:
 
