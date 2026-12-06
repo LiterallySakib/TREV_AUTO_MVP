@@ -2,6 +2,20 @@
 
 The simulator runs on Windows. ROS 2 Humble runs in Docker and talks to it on port 41451. Graphs and camera views open in a browser desktop at http://localhost:6080 (password `vscode`).
 
+## PC requirements
+
+Both pieces run at the same time: the FSDS Windows app (Unreal Engine 4.27) and a Docker Desktop Linux container (ROS 2, the bridge compile, and the noVNC desktop). Docker needs WSL2, so virtualization has to be enabled.
+
+| | Minimum | Comfortable |
+| --- | --- | --- |
+| OS | Windows 10/11 64-bit | Windows 11 64-bit |
+| CPU | 4 cores | 8 cores |
+| RAM | 16 GB | 32 GB |
+| GPU | DirectX 11, 2 GB VRAM | Discrete GPU, 4 GB VRAM |
+| Disk free | 30 GB | 50 GB |
+
+16 GB is enough to compile the bridge and drive the car. The first `docker compose build` and AirLib compile use several cores for a long time. 32 GB leaves room for the sim, the container, and the editor together. The sim uses the Windows GPU. `rviz2` inside the container is software OpenGL, so it does not need a GPU passed into Docker.
+
 The one-time compile is stored on Docker volumes. Restarting the container does not repeat it.
 
 | Volume | What it keeps |
@@ -147,6 +161,20 @@ source install/setup.bash
 ```
 
 The running bridge is the one stored on `fsds_ros2_fsds_src`, under `/root/Formula-Student-Driverless-Simulator/ros2`. The `fsds_ros2_bridge` folder in `ws/src` is skipped because it expects AirSim at a different path.
+
+## Perception graph
+
+The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics below. Later arrows are `std_msgs/msg/Empty` until the message formats are chosen. `cone_output.py` advertises `/control_command` for planning to publish later. Start them with `ros2 launch fsds_perception perception.launch.py`.
+
+| File | Subscribes | Publishes | Algorithm |
+| --- | --- | --- | --- |
+| `ground_filtering.py` | `/lidar/Lidar1` (`sensor_msgs/msg/PointCloud2`) | `/perception/lidar/ground_filtered` | Ground filtering, RANSAC |
+| `cone_filtering.py` | `/perception/lidar/ground_filtered` | `/perception/lidar/cone_filtered` | Cone filtering, DBSCAN |
+| `cone_reconstruction.py` | `/perception/lidar/cone_filtered` | `/perception/lidar/cones` | Geometric filtering, then cone reconstruction |
+| `mono_pipeline.py` | `/fsds/cam1/image_color` (`sensor_msgs/msg/Image`) | `/perception/mono/cones` | YOLO, RektNet, PnP |
+| `stereo_pipeline.py` | `/fsds/cam1/image_color`, `/fsds/cam2/image_color` (`sensor_msgs/msg/Image`) | `/perception/stereo/cones` | SIFT, ZED SDK |
+| `ekf_slam.py` | `/perception/lidar/cones`, `/perception/mono/cones`, `/perception/stereo/cones` | `/perception/ekf/cones` | EKF SLAM, late sensor fusion |
+| `cone_output.py` | `/perception/ekf/cones` | `/control_command` (`fs_msgs/msg/ControlCommand`) | 3D cone coordinates relative to the car, plus color |
 
 ### 5. Stop
 
