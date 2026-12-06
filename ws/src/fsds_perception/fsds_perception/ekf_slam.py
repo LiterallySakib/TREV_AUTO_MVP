@@ -1,6 +1,6 @@
 import rclpy
+from fsds_perception_msgs.msg import EkfCones, LidarCones, MonoCones, StereoCones
 from rclpy.node import Node
-from std_msgs.msg import Empty
 
 from fsds_perception.topics import EKF_CONES, LIDAR_CONES, MONO_CONES, STEREO_CONES
 
@@ -8,14 +8,14 @@ from fsds_perception.topics import EKF_CONES, LIDAR_CONES, MONO_CONES, STEREO_CO
 class EkfSlam(Node):
     def __init__(self):
         super().__init__('ekf_slam')
-        self._pub = self.create_publisher(Empty, EKF_CONES, 10)
-        self.create_subscription(Empty, LIDAR_CONES, self._on_observation, 10)
-        self.create_subscription(Empty, MONO_CONES, self._on_observation, 10)
-        self.create_subscription(Empty, STEREO_CONES, self._on_observation, 10)
+        self._pub = self.create_publisher(EkfCones, EKF_CONES, 10)
+        self.create_subscription(LidarCones, LIDAR_CONES, self._on_observation, 10)
+        self.create_subscription(MonoCones, MONO_CONES, self._on_observation, 10)
+        self.create_subscription(StereoCones, STEREO_CONES, self._on_observation, 10)
 
-    def _on_observation(self, _msg: Empty):
+    def _on_observation(self, _msg: LidarCones | MonoCones | StereoCones):
         # Late fusion of the three cone pipelines.
-        self._pub.publish(Empty())
+        self._pub.publish(EkfCones())
 
 
 def main(args=None):

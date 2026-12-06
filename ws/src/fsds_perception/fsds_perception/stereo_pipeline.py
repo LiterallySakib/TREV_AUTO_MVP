@@ -1,7 +1,7 @@
 import rclpy
+from fsds_perception_msgs.msg import StereoCones
 from rclpy.node import Node
 from sensor_msgs.msg import Image
-from std_msgs.msg import Empty
 
 from fsds_perception.topics import STEREO_CONES, STEREO_LEFT, STEREO_RIGHT
 
@@ -11,7 +11,7 @@ class StereoPipeline(Node):
         super().__init__('stereo_pipeline')
         self._left = False
         self._right = False
-        self._pub = self.create_publisher(Empty, STEREO_CONES, 10)
+        self._pub = self.create_publisher(StereoCones, STEREO_CONES, 10)
         self.create_subscription(Image, STEREO_LEFT, self._on_left, 10)
         self.create_subscription(Image, STEREO_RIGHT, self._on_right, 10)
 
@@ -29,7 +29,7 @@ class StereoPipeline(Node):
         self._left = False
         self._right = False
         # SIFT and ZED SDK depth.
-        self._pub.publish(Empty())
+        self._pub.publish(StereoCones())
 
 
 def main(args=None):

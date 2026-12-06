@@ -106,9 +106,28 @@ Wait for `Connected to the simulator!`. Leave this terminal running. After it co
 ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.internal manual_mode:=true
 ```
 
-### 4. Check data and the GUI
+### 4. Start the perception graph
+
+This does not replace the simulator or the bridge. Leave the bridge terminal running. The perception launch is a second process: it subscribes to the lidar and camera topics the bridge is already publishing, and it does not drive the car. `cone_output` advertises `/control_command` and publishes nothing on it.
 
 Open a second container shell from `.devcontainer`:
+
+```bash
+docker compose exec dev bash
+```
+
+```bash
+cd /workspaces/fsds_ros2/ws
+colcon build --symlink-install --packages-select fsds_perception_msgs fsds_perception
+source install/setup.bash
+ros2 launch fsds_perception perception.launch.py
+```
+
+Leave this terminal running too. The seven nodes stay up until you press Ctrl+C here. The bridge shell is still the one connected to the simulator.
+
+### 5. Check data and the GUI
+
+Open another container shell from `.devcontainer`. The bridge shell and the perception shell stay running.
 
 ```bash
 docker compose exec dev bash
@@ -119,7 +138,7 @@ ros2 node list
 ros2 topic hz /imu
 ```
 
-`ros2 node list` should include `/ros_bridge`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link.
+`ros2 node list` should include `/ros_bridge` and the perception nodes `/ground_filtering`, `/cone_filtering`, `/cone_reconstruction`, `/mono_pipeline`, `/stereo_pipeline`, `/ekf_slam`, and `/cone_output`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link.
 
 On the desktop (http://localhost:6080), from that same container shell:
 
@@ -162,23 +181,9 @@ source install/setup.bash
 
 The running bridge is the one stored on `fsds_ros2_fsds_src`, under `/root/Formula-Student-Driverless-Simulator/ros2`. The `fsds_ros2_bridge` folder in `ws/src` is skipped because it expects AirSim at a different path.
 
-## Perception graph
+### 6. Stop
 
-The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics below. Later arrows are `std_msgs/msg/Empty` until the message formats are chosen. `cone_output.py` advertises `/control_command` for planning to publish later. Start them with `ros2 launch fsds_perception perception.launch.py`.
-
-| File | Subscribes | Publishes | Algorithm |
-| --- | --- | --- | --- |
-| `ground_filtering.py` | `/lidar/Lidar1` (`sensor_msgs/msg/PointCloud2`) | `/perception/lidar/ground_filtered` | Ground filtering, RANSAC |
-| `cone_filtering.py` | `/perception/lidar/ground_filtered` | `/perception/lidar/cone_filtered` | Cone filtering, DBSCAN |
-| `cone_reconstruction.py` | `/perception/lidar/cone_filtered` | `/perception/lidar/cones` | Geometric filtering, then cone reconstruction |
-| `mono_pipeline.py` | `/fsds/cam1/image_color` (`sensor_msgs/msg/Image`) | `/perception/mono/cones` | YOLO, RektNet, PnP |
-| `stereo_pipeline.py` | `/fsds/cam1/image_color`, `/fsds/cam2/image_color` (`sensor_msgs/msg/Image`) | `/perception/stereo/cones` | SIFT, ZED SDK |
-| `ekf_slam.py` | `/perception/lidar/cones`, `/perception/mono/cones`, `/perception/stereo/cones` | `/perception/ekf/cones` | EKF SLAM, late sensor fusion |
-| `cone_output.py` | `/perception/ekf/cones` | `/control_command` (`fs_msgs/msg/ControlCommand`) | 3D cone coordinates relative to the car, plus color |
-
-### 5. Stop
-
-Ctrl+C the bridge. Close `FSDS.exe`. From `.devcontainer`:
+Ctrl+C the perception launch, then Ctrl+C the bridge. Close `FSDS.exe`. From `.devcontainer`:
 
 ```bash
 docker compose stop
@@ -192,3 +197,17 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 - http://localhost:6080 does not load: from `.devcontainer`, `docker compose ps` should show `0.0.0.0:6080->6080/tcp`.
 - A GUI command runs and no window appears: `echo $DISPLAY` must print `:1`. Open the shell with `docker compose exec dev bash`.
 - Bootstrap did not print `Ready.` or `Nothing to build.`: run it again. AirLib trouble clears by deleting `/root/Formula-Student-Driverless-Simulator/AirSim/build_debug` on the `fsds_ros2_fsds_src` volume and rerunning bootstrap.
+
+## Perception graph
+
+These are the nodes started in [step 4](#4-start-the-perception-graph). The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics in the table above. Each later arrow has a message in `ws/src/fsds_perception_msgs/msg/` with no fields yet. `cone_output.py` advertises `/control_command` for planning to publish later.
+
+| File | Subscribes | Publishes | Algorithm |
+| --- | --- | --- | --- |
+| `ground_filtering.py` | `/lidar/Lidar1` (`sensor_msgs/msg/PointCloud2`) | `/perception/lidar/ground_filtered` (`fsds_perception_msgs/msg/GroundFiltered`) | Ground filtering, RANSAC |
+| `cone_filtering.py` | `/perception/lidar/ground_filtered` (`GroundFiltered`) | `/perception/lidar/cone_filtered` (`ConeFiltered`) | Cone filtering, DBSCAN |
+| `cone_reconstruction.py` | `/perception/lidar/cone_filtered` (`ConeFiltered`) | `/perception/lidar/cones` (`LidarCones`) | Geometric filtering, then cone reconstruction |
+| `mono_pipeline.py` | `/fsds/cam1/image_color` (`sensor_msgs/msg/Image`) | `/perception/mono/cones` (`MonoCones`) | YOLO, RektNet, PnP |
+| `stereo_pipeline.py` | `/fsds/cam1/image_color`, `/fsds/cam2/image_color` (`sensor_msgs/msg/Image`) | `/perception/stereo/cones` (`StereoCones`) | SIFT, ZED SDK |
+| `ekf_slam.py` | `/perception/lidar/cones` (`LidarCones`), `/perception/mono/cones` (`MonoCones`), `/perception/stereo/cones` (`StereoCones`) | `/perception/ekf/cones` (`EkfCones`) | EKF SLAM, late sensor fusion |
+| `cone_output.py` | `/perception/ekf/cones` (`EkfCones`) | `/control_command` (`fs_msgs/msg/ControlCommand`) | 3D cone coordinates relative to the car, plus color |
