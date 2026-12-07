@@ -11,14 +11,18 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
+        ccache \
+        gdb \
         libboost-dev \
         clang-12 \
         cmake \
+        ninja-build \
         git \
         git-lfs \
         libc++-12-dev \
         libc++abi-12-dev \
         libcurl4-openssl-dev \
+        libeigen3-dev \
         libopencv-dev \
         libyaml-cpp-dev \
         pkg-config \
@@ -30,8 +34,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         sudo \
         unzip \
         wget \
+        ros-humble-ament-cmake \
+        ros-humble-ament-cmake-auto \
         ros-humble-cv-bridge \
         ros-humble-geometry-msgs \
+        ros-humble-rosidl-default-generators \
+        ros-humble-rosidl-default-runtime \
         ros-humble-image-transport \
         ros-humble-joy \
         ros-humble-nav-msgs \
@@ -52,7 +60,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN rosdep init || true \
     && rosdep update
 
-RUN pip3 install --no-cache-dir numpy msgpack-rpc-python
+# numpy stays on 1.x so it matches the ROS 2 Humble modules.
+# Torch is the CPU build: this container has no GPU.
+# ultralytics depends on opencv-python; replace that with the headless build.
+RUN pip3 install --no-cache-dir \
+        "numpy<2" \
+        msgpack-rpc-python \
+        pillow \
+        PyYAML \
+        pandas \
+        matplotlib \
+        tqdm \
+        scipy \
+        opencv-python-headless \
+    && pip3 install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && pip3 install --no-cache-dir open3d ultralytics \
+    && pip3 uninstall -y opencv-python opencv-contrib-python || true \
+    && pip3 install --no-cache-dir opencv-python-headless
 
 # Official desktop-lite 1.2.10 (Fluxbox + TigerVNC + noVNC).
 # https://github.com/devcontainers/features/tree/main/src/desktop-lite
