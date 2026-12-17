@@ -23,13 +23,7 @@ Stereo (hardware node omitted; cam1 + cam2 are the pair):
     -> stereo_pipeline        SIFT, ZED SDK
   /perception/stereo/cones              StereoCones
 
-Late fusion:
-  the three */cones topics
-    -> ekf_slam
-  /perception/ekf/cones                 EkfCones
-    -> cone_output          3D cone coordinates + color
-  /control_command                      fs_msgs/ControlCommand
-    advertised for later planning; nothing is published yet
+Planning subscribes to every /perception topic above.
 """
 
 LIDAR_POINTS = '/lidar/Lidar1'
@@ -42,5 +36,3 @@ LIDAR_CONE_FILTERED = '/perception/lidar/cone_filtered'
 LIDAR_CONES = '/perception/lidar/cones'
 MONO_CONES = '/perception/mono/cones'
 STEREO_CONES = '/perception/stereo/cones'
-EKF_CONES = '/perception/ekf/cones'
-CONTROL_COMMAND = '/control_command'

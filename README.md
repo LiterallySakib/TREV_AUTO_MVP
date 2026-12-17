@@ -108,7 +108,7 @@ ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.intern
 
 ### 4. Start the perception graph
 
-This does not replace the simulator or the bridge. Leave the bridge terminal running. The perception launch is a second process: it subscribes to the lidar and camera topics the bridge is already publishing, and it does not drive the car. `cone_output` advertises `/control_command` and publishes nothing on it.
+This does not replace the simulator or the bridge. Leave the bridge terminal running. The bringup launch is a second process: it starts the perception graph and the planning node. Perception subscribes to the lidar and camera topics the bridge is already publishing. Planning publishes `/control_command` and does not drive the car until it sends a command.
 
 Open a second container shell from `.devcontainer`:
 
@@ -118,12 +118,12 @@ docker compose exec dev bash
 
 ```bash
 cd /workspaces/fsds_ros2/ws
-colcon build --symlink-install --packages-select fsds_perception_msgs fsds_perception
+colcon build --symlink-install --packages-select fsds_perception_msgs fsds_perception fsds_planning
 source install/setup.bash
-ros2 launch fsds_perception perception.launch.py
+ros2 launch fsds_planning bringup.launch.py
 ```
 
-Leave this terminal running too. The seven nodes stay up until you press Ctrl+C here. The bridge shell is still the one connected to the simulator.
+Leave this terminal running too. The five perception nodes and `/planning` stay up until you press Ctrl+C here. The bridge shell is still the one connected to the simulator.
 
 ### 5. Check data and the GUI
 
@@ -138,7 +138,7 @@ ros2 node list
 ros2 topic hz /imu
 ```
 
-`ros2 node list` should include `/ros_bridge` and the perception nodes `/ground_filtering`, `/cone_filtering`, `/cone_reconstruction`, `/mono_pipeline`, `/stereo_pipeline`, `/ekf_slam`, and `/cone_output`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link.
+`ros2 node list` should include `/ros_bridge`, `/planning`, and the perception nodes `/ground_filtering`, `/cone_filtering`, `/cone_reconstruction`, `/mono_pipeline`, and `/stereo_pipeline`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link.
 
 On the desktop (http://localhost:6080), from that same container shell:
 
@@ -165,14 +165,13 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/signal/go` | `fs_msgs/msg/GoSignal` | Mission name and track name when the run starts. |
 | **FSDS** | `/testing_only/odom` | `nav_msgs/msg/Odometry` | Ground-truth pose of the car. Testing only. |
 | **FSDS** | `/testing_only/track` | `fs_msgs/msg/Track` | Ground-truth cone positions and colors. Testing only. |
-| **FSDS** | `/control_command` | `fs_msgs/msg/ControlCommand` | Throttle, steering, and brake. The bridge applies this to the car. `cone_output` advertises the topic for planning to publish later. |
+| **FSDS** | `/control_command` | `fs_msgs/msg/ControlCommand` | Throttle, steering, and brake. The bridge applies this to the car. `planning.py` publishes it. |
 | **FSDS** | `/reset` | `fs_msgs/srv/Reset` | Service that resets the car. |
 | **Ours** | `/perception/lidar/ground_filtered` | `fsds_perception_msgs/msg/GroundFiltered` | Lidar cloud after RANSAC ground removal. No fields yet. |
 | **Ours** | `/perception/lidar/cone_filtered` | `fsds_perception_msgs/msg/ConeFiltered` | Cone clusters after DBSCAN. No fields yet. |
 | **Ours** | `/perception/lidar/cones` | `fsds_perception_msgs/msg/LidarCones` | Cones reconstructed from the lidar clusters. No fields yet. |
 | **Ours** | `/perception/mono/cones` | `fsds_perception_msgs/msg/MonoCones` | Cones from YOLO, RektNet, and PnP. No fields yet. |
 | **Ours** | `/perception/stereo/cones` | `fsds_perception_msgs/msg/StereoCones` | Cones from SIFT and the ZED SDK. No fields yet. |
-| **Ours** | `/perception/ekf/cones` | `fsds_perception_msgs/msg/EkfCones` | Fused cones: 3D coordinates relative to the car, plus color. No fields yet. |
 
 One throttle command:
 
@@ -210,7 +209,7 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 
 ## Perception graph
 
-These are the nodes started in [step 4](#4-start-the-perception-graph). The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics in the table above. Each later arrow has a message in `ws/src/fsds_perception_msgs/msg/` with no fields yet. `cone_output.py` advertises `/control_command` for planning to publish later.
+These are the nodes started in [step 4](#4-start-the-perception-graph). The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics in the table above. Each later arrow has a message in `ws/src/fsds_perception_msgs/msg/` with no fields yet. `planning.py` subscribes to every `/perception` topic and publishes `/control_command`.
 
 | File | Subscribes | Publishes | Algorithm |
 | --- | --- | --- | --- |
@@ -219,5 +218,4 @@ These are the nodes started in [step 4](#4-start-the-perception-graph). The exec
 | `cone_reconstruction.py` | `/perception/lidar/cone_filtered` (`ConeFiltered`) | `/perception/lidar/cones` (`LidarCones`) | Geometric filtering, then cone reconstruction |
 | `mono_pipeline.py` | `/fsds/cam1/image_color` (`sensor_msgs/msg/Image`) | `/perception/mono/cones` (`MonoCones`) | YOLO, RektNet, PnP |
 | `stereo_pipeline.py` | `/fsds/cam1/image_color`, `/fsds/cam2/image_color` (`sensor_msgs/msg/Image`) | `/perception/stereo/cones` (`StereoCones`) | SIFT, ZED SDK |
-| `ekf_slam.py` | `/perception/lidar/cones` (`LidarCones`), `/perception/mono/cones` (`MonoCones`), `/perception/stereo/cones` (`StereoCones`) | `/perception/ekf/cones` (`EkfCones`) | EKF SLAM, late sensor fusion |
-| `cone_output.py` | `/perception/ekf/cones` (`EkfCones`) | `/control_command` (`fs_msgs/msg/ControlCommand`) | 3D cone coordinates relative to the car, plus color |
+| `planning.py` | `/perception/lidar/ground_filtered`, `/perception/lidar/cone_filtered`, `/perception/lidar/cones`, `/perception/mono/cones`, `/perception/stereo/cones` | `/control_command` (`fs_msgs/msg/ControlCommand`) | Planning. Lives in `fsds_planning`. |

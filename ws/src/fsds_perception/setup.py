@@ -27,8 +27,6 @@ setup(
             'cone_reconstruction = fsds_perception.cone_reconstruction:main',
             'mono_pipeline = fsds_perception.mono_pipeline:main',
             'stereo_pipeline = fsds_perception.stereo_pipeline:main',
-            'ekf_slam = fsds_perception.ekf_slam:main',
-            'cone_output = fsds_perception.cone_output:main',
         ],
     },
 )

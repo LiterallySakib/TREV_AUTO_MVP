@@ -10,7 +10,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   msg/LidarCones.msg
   msg/MonoCones.msg
   msg/StereoCones.msg
-  msg/EkfCones.msg
 )
 
 ament_export_dependencies(rosidl_default_runtime)

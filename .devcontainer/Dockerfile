@@ -63,6 +63,9 @@ RUN rosdep init || true \
 # numpy stays on 1.x so it matches the ROS 2 Humble modules.
 # Torch is the CPU build: this container has no GPU.
 # ultralytics depends on opencv-python; replace that with the headless build.
+# setuptools 71+ calls packaging.canonicalize_version(strip_trailing_zero=...),
+# which Ubuntu 22.04's packaging 21.3 does not accept. ament_cmake_python then
+# fails while building message packages. Pin setuptools after the other installs.
 RUN pip3 install --no-cache-dir \
         "numpy<2" \
         msgpack-rpc-python \
@@ -76,7 +79,8 @@ RUN pip3 install --no-cache-dir \
     && pip3 install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
     && pip3 install --no-cache-dir open3d ultralytics \
     && pip3 uninstall -y opencv-python opencv-contrib-python || true \
-    && pip3 install --no-cache-dir opencv-python-headless
+    && pip3 install --no-cache-dir opencv-python-headless \
+    && pip3 install --no-cache-dir 'setuptools==70.3.0'
 
 # Official desktop-lite 1.2.10 (Fluxbox + TigerVNC + noVNC).
 # https://github.com/devcontainers/features/tree/main/src/desktop-lite
