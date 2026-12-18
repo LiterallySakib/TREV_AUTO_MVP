@@ -79,6 +79,7 @@ RUN pip3 install --no-cache-dir \
     && pip3 install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
     && pip3 install --no-cache-dir open3d ultralytics \
     && pip3 uninstall -y opencv-python opencv-contrib-python || true \
+    && pip3 install --no-cache-dir msgpack-rpc-python \
     && pip3 install --no-cache-dir opencv-python-headless \
     && pip3 install --no-cache-dir 'setuptools==70.3.0'
 
