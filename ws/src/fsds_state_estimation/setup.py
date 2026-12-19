@@ -11,6 +11,7 @@ setup(
         ('share/' + package, ['package.xml']),
     ],
     install_requires=['setuptools', 'numpy'],
+    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'velocity_estimator = fsds_state_estimation.velocity_estimator:main',
