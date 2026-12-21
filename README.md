@@ -156,7 +156,8 @@ A host terminal does not have `rqt_graph`.
 | --- | --- | --- | --- |
 | **FSDS** | `/imu` | `sensor_msgs/msg/Imu` | Linear acceleration and angular velocity of the car. |
 | **FSDS** | `/gps` | `sensor_msgs/msg/NavSatFix` | Latitude, longitude, and altitude. |
-| **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Ground speed of the car. |
+| **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Exact simulated ground velocity. The velocity estimator adds sensor noise in FSDS mode. |
+| **Ours** | `/state_estimation/velocity` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Estimated forward and left velocity in m/s. Start the [velocity node](#velocity-estimator) separately. |
 | **FSDS** | `/wheel_states` | `fs_msgs/msg/WheelStates` | Per-wheel rpm, rotation angle, and steering angle. |
 | **FSDS** | `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` | Raw lidar points. The perception graph reads `/lidar/Lidar1`. |
 | **FSDS** | `/fsds/cam1/image_color` | `sensor_msgs/msg/Image` | Left camera image. Mono uses this, and stereo uses it as the left image. |
@@ -206,6 +207,61 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 - http://localhost:6080 does not load: from `.devcontainer`, `docker compose ps` should show `0.0.0.0:6080->6080/tcp`.
 - A GUI command runs and no window appears: `echo $DISPLAY` must print `:1`. Open the shell with `docker compose exec dev bash`.
 - Bootstrap did not print `Ready.` or `Nothing to build.`: run it again. AirLib trouble clears by deleting `/root/Formula-Student-Driverless-Simulator/AirSim/build_debug` on the `fsds_ros2_fsds_src` volume and rerunning bootstrap.
+
+## Velocity estimator
+
+Run one estimator alongside the bridge. In the container, stop any previous
+estimator before launching the updated version.
+
+```bash
+cd /workspaces/fsds_ros2/ws
+colcon build --symlink-install --packages-select fsds_state_estimation
+source install/setup.bash
+ros2 run fsds_state_estimation velocity_estimator
+```
+
+The EKF uses three inputs. It never reads testing topics, wheel states, steering
+angles, drivetrain commands or the IMU quaternion. A single motor does not
+establish which wheel speeds are measured or how slip affects them.
+
+| Input | What to supply on the car | Default FSDS treatment |
+| --- | --- | --- |
+| `/imu` | Body x/y acceleration in m/s² and z yaw rate in rad/s | FSDS already simulates noise and bias on these channels. Its exact orientation is ignored. |
+| `/gss` | Signed forward and left velocities in m/s at the vehicle reference point | Adds independent Gaussian noise with 0.32 m/s standard deviation per axis. |
+| `/gps` | Valid latitude and longitude fixes | Adds independent Gaussian noise with 1 m standard deviation per horizontal axis, including the first fix. |
+
+The default `sensor_mode:=fsds` applies noise inside the node. Raw bridge topics
+are unchanged. Use `--ros-args -p noise_seed:=42` for repeatable noise with
+the same input sequence. The default seed of -1 varies between runs.
+
+For recorded or live hardware data, use the following command after adapting
+the topics and frames. Hardware mode disables all added noise.
+
+```bash
+ros2 run fsds_state_estimation velocity_estimator --ros-args -p sensor_mode:=hardware
+```
+
+- Use synchronized acquisition timestamps. Transform the IMU and GSS to the
+  same named vehicle frame (x forward, y left, positive yaw left). Account for
+  mounting offsets in the drivers. A speed-only GSS cannot supply lateral
+  velocity. Do not fill a missing axis with zero.
+- The model assumes a locally level track. For slopes or appreciable pitch and
+  roll, provide gravity-compensated planar acceleration from real sensor fusion.
+  GPS corrections begin once accumulated motion and GPS displacement agree
+  over a sufficient distance (about 8.5 m at the default uncertainty).
+- The node buffers samples for `reorder_seconds` (0.04 s). It requires IMU
+  and GSS to start. After gaps exceeding `imu_timeout_s` (0.2 s) or
+  `gss_timeout_s` (0.5 s), it waits for fresh inputs and reinitializes.
+  Consumers must check output age. Restart the node if replay time jumps backward.
+- Treat `gss_sigma_m_s`, `gps_min_position_sigma_m` and `gyro_sigma_rad_s`
+  (0.035 rad/s) as provisional standard deviation floors. The first two also
+  set the simulated noise. Larger reported diagonal variances take precedence
+  in the EKF. `velocity_noise_density` defaults to 0.3 m/s per √s.
+  Calibrate against stationary and driving logs before using these settings
+  on the vehicle. Check timing, turns, braking, sensor bias and dropouts.
+
+Run `colcon test --packages-select fsds_state_estimation` followed by
+`colcon test-result --verbose` from the workspace to check the estimator.
 
 ## Perception graph
 
