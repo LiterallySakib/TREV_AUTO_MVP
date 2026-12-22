@@ -94,6 +94,9 @@ Port 41451 opens only after **Run simulation**.
 
 ### 3. Start the bridge
 
+If you want simulated cone detections, [start the cone publisher](#simulated-cone-detections)
+in a separate terminal **before** the bridge. FSDS sends its track once at startup.
+
 In the container:
 
 ```bash
@@ -166,6 +169,7 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/signal/go` | `fs_msgs/msg/GoSignal` | Mission name and track name when the run starts. |
 | **FSDS** | `/testing_only/odom` | `nav_msgs/msg/Odometry` | Ground-truth pose of the car. Testing only. |
 | **FSDS** | `/testing_only/track` | `fs_msgs/msg/Track` | Ground-truth cone positions and colors. Testing only. |
+| **Ours** | `/perception/sim/cones` | `fsds_perception_msgs/msg/ConeDetections` | Simulated noisy detections in the vehicle frame. Testing only. |
 | **FSDS** | `/control_command` | `fs_msgs/msg/ControlCommand` | Throttle, steering, and brake. The bridge applies this to the car. `planning.py` publishes it. |
 | **FSDS** | `/reset` | `fs_msgs/srv/Reset` | Service that resets the car. |
 | **Ours** | `/perception/lidar/ground_filtered` | `fsds_perception_msgs/msg/GroundFiltered` | Lidar cloud after RANSAC ground removal. No fields yet. |
@@ -207,6 +211,67 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 - http://localhost:6080 does not load: from `.devcontainer`, `docker compose ps` should show `0.0.0.0:6080->6080/tcp`.
 - A GUI command runs and no window appears: `echo $DISPLAY` must print `:1`. Open the shell with `docker compose exec dev bash`.
 - Bootstrap did not print `Ready.` or `Nothing to build.`: run it again. AirLib trouble clears by deleting `/root/Formula-Student-Driverless-Simulator/AirSim/build_debug` on the `fsds_ros2_fsds_src` volume and rerunning bootstrap.
+
+## Cone SLAM
+
+`fsds_slam` contains the GTSAM graph library and a separate ROS 2 simulated cone
+publisher. The graph associates observations using Mahalanobis distance, checks
+loop closures against the cone layout and freezes the map on the first verified
+closure. Later matches can still correct the pose. The publisher runs on its
+own. Live velocity integration and live pose and map outputs are still pending.
+
+### Build and test
+
+Run these in the development container. New image builds install GTSAM 4.3
+in an isolated Python 3.14 environment. The ROS nodes keep Humble's Python 3.10.
+For an existing container the first command installs the missing environment.
+
+```bash
+cd /workspaces/fsds_ros2/ws
+test -x /opt/cone-slam/bin/python || bash ../.devcontainer/scripts/install-slam.sh
+colcon build --symlink-install --packages-up-to fsds_slam
+source install/setup.bash
+colcon test --packages-select fsds_slam
+colcon test-result --test-result-base build/fsds_slam --verbose
+```
+
+The graph comes from `Terps-Racing-EV/cone-slam-sim` at `5e34850`. The tests use
+synthetic cones and odometry and run without FSDS. To run the graph tests
+directly from `ws`, use the isolated interpreter with the source package on its path.
+
+```bash
+PYTHONPATH=src/fsds_slam /opt/cone-slam/bin/python -P src/fsds_slam/test/check_graph_slam.py -v
+```
+
+### Simulated cone detections
+
+After building, start the following in the container before starting the bridge.
+
+```bash
+source /workspaces/fsds_ros2/ws/install/setup.bash
+ros2 launch fsds_slam simulated_cones.launch.py
+```
+
+In another container shell, start the bridge with testing topics enabled.
+For keyboard driving use the following command.
+
+```bash
+ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.internal manual_mode:=true competition_mode:=false
+```
+
+Wait for `Received track` in the publisher terminal. If the track was missed,
+restart the bridge while the publisher is listening. In a third container shell,
+run `ros2 topic echo /perception/sim/cones --once` or `ros2 topic hz /perception/sim/cones`.
+
+The node reads `/testing_only/track` and `/testing_only/odom`. Each scan carries
+the odometry stamp and vehicle child frame, with x forward and y left in metres.
+It preserves cone colors and publishes empty scans when no cones are visible.
+The default rate is 10 Hz in simulator time, limited by available odometry.
+The visibility limits are under 15 m range and at most 1 m behind the car.
+Independent Gaussian noise defaults to 0.05 m in range and 0.007 rad in bearing.
+The `cone_observation` keys in [slam.yaml](ws/src/fsds_slam/config/slam.yaml)
+are startup parameters. For a repeatable noise sequence, run
+`ros2 run fsds_slam simulated_cones --ros-args -p noise_seed:=42` in place of the launch command.
 
 ## Velocity estimator
 

@@ -3,12 +3,14 @@
 <package format="3">
   <name>fsds_perception_msgs</name>
   <version>0.0.1</version>
-  <description>Placeholder messages for the perception graph. Fields are specified later.</description>
+  <description>Perception pipeline messages and stamped cone detections.</description>
   <maintainer email="todo@todo.com">sakib</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>std_msgs</depend>
+  <depend>fs_msgs</depend>
 
   <exec_depend>rosidl_default_runtime</exec_depend>
 

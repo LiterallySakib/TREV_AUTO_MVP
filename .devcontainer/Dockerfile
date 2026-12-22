@@ -113,6 +113,9 @@ RUN printf '%s\n' \
 COPY scripts/ros_entrypoint.sh /ros_entrypoint.sh
 RUN chmod +x /ros_entrypoint.sh
 
+COPY scripts/install-slam.sh /tmp/install-slam.sh
+RUN bash /tmp/install-slam.sh
+
 WORKDIR /workspaces/fsds_ros2
 
 ENTRYPOINT ["/usr/local/share/desktop-init.sh", "/ros_entrypoint.sh"]
