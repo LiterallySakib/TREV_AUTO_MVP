@@ -2,13 +2,18 @@
 <package format="3">
   <name>fsds_slam</name>
   <version>0.1.0</version>
-  <description>Cone graph SLAM library and simulated vehicle-frame cone detections.</description>
+  <description>Live cone graph SLAM from body velocity and vehicle-frame cone detections.</description>
   <maintainer email="todo@todo.com">TREV</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>fs_msgs</exec_depend>
   <exec_depend>fsds_perception_msgs</exec_depend>
+  <exec_depend>fsds_state_estimation</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <test_depend>sensor_msgs</test_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

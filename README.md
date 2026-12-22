@@ -94,8 +94,9 @@ Port 41451 opens only after **Run simulation**.
 
 ### 3. Start the bridge
 
-If you want simulated cone detections, [start the cone publisher](#simulated-cone-detections)
-in a separate terminal **before** the bridge. FSDS sends its track once at startup.
+For [live cone SLAM](#live-cone-slam) or [simulated detections alone](#simulated-cone-detections),
+start the chosen launch file in a separate terminal **before** the bridge.
+FSDS sends its track once at startup.
 
 In the container:
 
@@ -160,7 +161,10 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/imu` | `sensor_msgs/msg/Imu` | Linear acceleration and angular velocity of the car. |
 | **FSDS** | `/gps` | `sensor_msgs/msg/NavSatFix` | Latitude, longitude, and altitude. |
 | **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Exact simulated ground velocity. The velocity estimator adds sensor noise in FSDS mode. |
-| **Ours** | `/state_estimation/velocity` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Estimated forward and left velocity in m/s. Start the [velocity node](#velocity-estimator) separately. |
+| **Ours** | `/state_estimation/velocity` | `geometry_msgs/msg/TwistWithCovarianceStamped` | EKF forward and left velocity in m/s and yaw rate in rad/s. Included in the SLAM launch. |
+| **Ours** | `/slam/pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Local vehicle pose and planar covariance in `slam_map`. |
+| **Ours** | `/slam/cone_map` | `fsds_perception_msgs/msg/ConeDetections` | Optimized cone locations in `slam_map`, with first-observed colors. |
+| **Ours** | `/slam/map_frozen` | `std_msgs/msg/Bool` | True after the first verified loop closure. |
 | **FSDS** | `/wheel_states` | `fs_msgs/msg/WheelStates` | Per-wheel rpm, rotation angle, and steering angle. |
 | **FSDS** | `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` | Raw lidar points. The perception graph reads `/lidar/Lidar1`. |
 | **FSDS** | `/fsds/cam1/image_color` | `sensor_msgs/msg/Image` | Left camera image. Mono uses this, and stereo uses it as the left image. |
@@ -214,24 +218,26 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 
 ## Cone SLAM
 
-`fsds_slam` contains the GTSAM graph library and a separate ROS 2 simulated cone
-publisher. The graph associates observations using Mahalanobis distance, checks
-loop closures against the cone layout and freezes the map on the first verified
-closure. Later matches can still correct the pose. The publisher runs on its
-own. Live velocity integration and live pose and map outputs are still pending.
+The SLAM node integrates the velocity estimator's body twist and corrects the
+pose with vehicle-relative cone detections. The graph associates observations
+using Mahalanobis distance, checks loop closures against the cone layout and
+freezes the map on the first verified closure. Later matches still correct the
+pose. Only the simulated cone publisher subscribes to the testing topics.
 
 ### Build and test
 
 Run these in the development container. New image builds install GTSAM 4.3
 in an isolated Python 3.14 environment. The ROS nodes keep Humble's Python 3.10.
-For an existing container the first command installs the missing environment.
+The ROS node keeps one local GTSAM process running and exchanges graph updates
+over a private socket. The setup script also works in existing containers.
 
 ```bash
 cd /workspaces/fsds_ros2/ws
 test -x /opt/cone-slam/bin/python || bash ../.devcontainer/scripts/install-slam.sh
 colcon build --symlink-install --packages-up-to fsds_slam
 source install/setup.bash
-colcon test --packages-select fsds_slam
+colcon test --packages-select fsds_state_estimation fsds_slam
+colcon test-result --test-result-base build/fsds_state_estimation --verbose
 colcon test-result --test-result-base build/fsds_slam --verbose
 ```
 
@@ -243,13 +249,15 @@ directly from `ws`, use the isolated interpreter with the source package on its 
 PYTHONPATH=src/fsds_slam /opt/cone-slam/bin/python -P src/fsds_slam/test/check_graph_slam.py -v
 ```
 
-### Simulated cone detections
+### Live cone SLAM
 
-After building, start the following in the container before starting the bridge.
+Start this launch file in the container before the bridge. It starts the velocity
+estimator, simulated cone publisher and SLAM node together. Stop any earlier
+instances first to avoid duplicate publishers.
 
 ```bash
 source /workspaces/fsds_ros2/ws/install/setup.bash
-ros2 launch fsds_slam simulated_cones.launch.py
+ros2 launch fsds_slam slam.launch.py
 ```
 
 In another container shell, start the bridge with testing topics enabled.
@@ -259,9 +267,40 @@ For keyboard driving use the following command.
 ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.internal manual_mode:=true competition_mode:=false
 ```
 
-Wait for `Received track` in the publisher terminal. If the track was missed,
-restart the bridge while the publisher is listening. In a third container shell,
-run `ros2 topic echo /perception/sim/cones --once` or `ros2 topic hz /perception/sim/cones`.
+Wait for `Received track` in the launch terminal. If the track was missed,
+restart the bridge while the publisher is listening. Check the outputs in a
+third container shell while driving.
+
+```bash
+ros2 topic echo /slam/pose --once
+ros2 topic echo /slam/cone_map --once
+ros2 topic hz /slam/pose
+```
+
+When the updated velocity node and cone publisher are already running, start
+only the graph with `ros2 run fsds_slam slam`. Both inputs must use the same
+vehicle frame (`body_frame:=fsds/FSCar` by default) and acquisition clock.
+The EKF includes IMU-derived yaw rate in `twist.twist.angular.z` at the same
+stamp as linear velocity. SLAM uses the largest reported diagonal variances
+over each interval, with the noise floors from `slam.yaml`.
+
+- The first valid velocity sets the origin and heading of `slam_map`. This
+  local frame has no alignment to the FSDS world. Pose and cone map messages
+  share a timestamp. No TF transform is published.
+- SLAM interpolates twists at scan times, integrates turns and lateral motion,
+  and skips duplicate or already processed timestamps. With no scans it
+  advances by velocity alone at 10 Hz after allowing 50 ms for late scans.
+  A pose by itself does not confirm that the track was received.
+- Output stops when velocity stops. If the next velocity stamp jumps ahead by
+  more than `velocity_timeout_s` (0.2 s by default), SLAM discards the old
+  map and starts over. Check pose age before use. Restart the stack after
+  resetting the car, changing tracks or moving the sensor clock backward.
+
+### Simulated cone detections
+
+To run the simulated publisher on its own, start
+`ros2 launch fsds_slam simulated_cones.launch.py` before the bridge and inspect
+`ros2 topic echo /perception/sim/cones --once`.
 
 The node reads `/testing_only/track` and `/testing_only/odom`. Each scan carries
 the odometry stamp and vehicle child frame, with x forward and y left in metres.

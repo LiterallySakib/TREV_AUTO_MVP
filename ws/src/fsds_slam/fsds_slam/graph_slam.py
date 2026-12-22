@@ -77,12 +77,14 @@ class GraphSLAM:
         self.initial = gtsam.Values()
         self.insert_new_value(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
 
-    def add_odometry(self, pose_delta: Pose2D, dt: float) -> None:
+    def add_odometry(self, pose_delta: Pose2D, dt: float, twist_variances=None) -> None:
         sample_sigmas = np.array([
             self.config['odometry']['gaussian_noise_vx_sigma'] * dt,
             self.config['odometry']['gaussian_noise_vy_sigma'] * dt,
             self.config['odometry']['gaussian_noise_wz_sigma'] * dt,
         ])
+        if twist_variances is not None:
+            sample_sigmas = np.maximum(sample_sigmas, np.sqrt(twist_variances) * dt)
         # Model error accumulates with elapsed time even when odometry is sampled more frequently.
         odometry_noise = gtsam.noiseModel.Diagonal.Sigmas(
             np.hypot(sample_sigmas, self.odometry_process_sigmas * math.sqrt(dt))
@@ -247,6 +249,14 @@ class GraphSLAM:
 
     def get_pose_estimate(self) -> gtsam.Pose2:
         return self.initial.atPose2(X(self.pose_index))
+
+    def pose_covariance(self) -> np.ndarray:
+        if self.pose_index == 0:
+            return np.zeros((3, 3))  # Fixed origin.
+        # Pose2 linearizes translation in local axes. ROS reports it in the map.
+        rotation = np.eye(3)
+        rotation[:2, :2] = self.get_pose_estimate().rotation().matrix()
+        return rotation @ self.isam.marginalCovariance(X(self.pose_index)) @ rotation.T
 
     @property
     def map_frozen(self) -> bool:

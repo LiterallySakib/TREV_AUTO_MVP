@@ -176,13 +176,17 @@ class VelocityEstimator(Node):
 
     def publish_velocity(self):
         velocity, jacobian = self.filter.body_velocity()
-        planar_covariance = jacobian @ self.filter.covariance @ jacobian.T
+        # Include the IMU-derived yaw rate at the same filter time as body velocity.
+        twist_jacobian = np.vstack((jacobian, np.eye(6)[5]))
         covariance = np.eye(6) * 1e6  # Large uncertainty for unpublished axes.
-        covariance[:2, :2] = planar_covariance
+        covariance[np.ix_([0, 1, 5], [0, 1, 5])] = (
+            twist_jacobian @ self.filter.covariance @ twist_jacobian.T
+        )
         message = TwistWithCovarianceStamped()
         message.header.stamp.sec, message.header.stamp.nanosec = divmod(self.stamp, 1_000_000_000)
         message.header.frame_id = self.frame_id
         message.twist.twist.linear.x, message.twist.twist.linear.y = map(float, velocity)
+        message.twist.twist.angular.z = float(self.filter.state[5])
         message.twist.covariance = covariance.ravel().tolist()
         self.output.publish(message)
 
