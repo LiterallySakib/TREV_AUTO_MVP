@@ -3,7 +3,7 @@
 <package format="3">
   <name>fsds_perception</name>
   <version>0.0.1</version>
-  <description>Empty cone-perception graph. Sensor inputs use bridge topics; internal arrows are std_msgs/Empty.</description>
+  <description>Empty cone-perception graph. Lidar, mono, and stereo pipelines publish cone topics from bridge sensor inputs.</description>
   <maintainer email="todo@todo.com">sakib</maintainer>
   <license>Apache-2.0</license>
 

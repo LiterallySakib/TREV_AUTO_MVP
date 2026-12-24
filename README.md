@@ -108,7 +108,7 @@ ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.intern
 
 ### 4. Start the perception graph
 
-This does not replace the simulator or the bridge. Leave the bridge terminal running. The bringup launch is a second process: it starts the perception graph and the planning node. Perception subscribes to the lidar and camera topics the bridge is already publishing. Planning publishes `/control_command` and does not drive the car until it sends a command.
+This does not replace the simulator or the bridge. Leave the bridge terminal running. The bringup launch is a second process: it starts the perception graph and the planning node. Perception subscribes to `/lidar/Lidar1`, `/lidar/Lidar2`, and the camera topics the bridge is already publishing. Planning publishes `/control_command` and does not drive the car until it sends a command.
 
 Open a second container shell from `.devcontainer`:
 
@@ -123,7 +123,7 @@ source install/setup.bash
 ros2 launch fsds_planning bringup.launch.py
 ```
 
-Leave this terminal running too. The five perception nodes and `/planning` stay up until you press Ctrl+C here. The bridge shell is still the one connected to the simulator.
+Leave this terminal running too. The three perception nodes and `/planning` stay up until you press Ctrl+C here. The bridge shell is still the one connected to the simulator.
 
 ### 5. Check data and the GUI
 
@@ -138,7 +138,7 @@ ros2 node list
 ros2 topic hz /imu
 ```
 
-`ros2 node list` should include `/ros_bridge`, `/planning`, and the perception nodes `/ground_filtering`, `/cone_filtering`, `/cone_reconstruction`, `/mono_pipeline`, and `/stereo_pipeline`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link.
+`ros2 node list` should include `/ros_bridge`, `/planning`, and the perception nodes `/lidar_pipeline`, `/mono_pipeline`, and `/stereo_pipeline`. `ros2 topic hz /imu` should print a steady rate. A rate around 170 Hz is a healthy link. After both lidars have published, `ros2 topic hz /perception/lidar/cones` should also print a rate.
 
 On the desktop (http://localhost:6080), from that same container shell:
 
@@ -159,7 +159,7 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Exact simulated ground velocity. The velocity estimator adds sensor noise in FSDS mode. |
 | **Ours** | `/state_estimation/velocity` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Estimated forward and left velocity in m/s. Start the [velocity node](#velocity-estimator) separately. |
 | **FSDS** | `/wheel_states` | `fs_msgs/msg/WheelStates` | Per-wheel rpm, rotation angle, and steering angle. |
-| **FSDS** | `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` | Raw lidar points. The perception graph reads `/lidar/Lidar1`. |
+| **FSDS** | `/lidar/Lidar1`, `/lidar/Lidar2` | `sensor_msgs/msg/PointCloud2` | Raw lidar points. `/lidar_pipeline` reads both topics. |
 | **FSDS** | `/fsds/cam1/image_color` | `sensor_msgs/msg/Image` | Left camera image. Mono uses this, and stereo uses it as the left image. |
 | **FSDS** | `/fsds/cam2/image_color` | `sensor_msgs/msg/Image` | Right camera image for the stereo pipeline. |
 | **FSDS** | `/fsds/cam1/camera_info`, `/fsds/cam2/camera_info` | `sensor_msgs/msg/CameraInfo` | Camera intrinsics for the matching image. |
@@ -168,9 +168,7 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/testing_only/track` | `fs_msgs/msg/Track` | Ground-truth cone positions and colors. Testing only. |
 | **FSDS** | `/control_command` | `fs_msgs/msg/ControlCommand` | Throttle, steering, and brake. The bridge applies this to the car. `planning.py` publishes it. |
 | **FSDS** | `/reset` | `fs_msgs/srv/Reset` | Service that resets the car. |
-| **Ours** | `/perception/lidar/ground_filtered` | `fsds_perception_msgs/msg/GroundFiltered` | Lidar cloud after RANSAC ground removal. No fields yet. |
-| **Ours** | `/perception/lidar/cone_filtered` | `fsds_perception_msgs/msg/ConeFiltered` | Cone clusters after DBSCAN. No fields yet. |
-| **Ours** | `/perception/lidar/cones` | `fsds_perception_msgs/msg/LidarCones` | Cones reconstructed from the lidar clusters. No fields yet. |
+| **Ours** | `/perception/lidar/cones` | `fsds_perception_msgs/msg/LidarCones` | Cones from `/lidar_pipeline` after both lidar clouds arrive. No fields yet. |
 | **Ours** | `/perception/mono/cones` | `fsds_perception_msgs/msg/MonoCones` | Cones from YOLO, RektNet, and PnP. No fields yet. |
 | **Ours** | `/perception/stereo/cones` | `fsds_perception_msgs/msg/StereoCones` | Cones from SIFT and the ZED SDK. No fields yet. |
 
@@ -207,6 +205,7 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 - http://localhost:6080 does not load: from `.devcontainer`, `docker compose ps` should show `0.0.0.0:6080->6080/tcp`.
 - A GUI command runs and no window appears: `echo $DISPLAY` must print `:1`. Open the shell with `docker compose exec dev bash`.
 - Bootstrap did not print `Ready.` or `Nothing to build.`: run it again. AirLib trouble clears by deleting `/root/Formula-Student-Driverless-Simulator/AirSim/build_debug` on the `fsds_ros2_fsds_src` volume and rerunning bootstrap.
+- `/perception/lidar/cones` stays quiet: `/lidar_pipeline` waits until both `/lidar/Lidar1` and `/lidar/Lidar2` have published. Check `ros2 topic hz /lidar/Lidar1` and `ros2 topic hz /lidar/Lidar2`.
 
 ## Velocity estimator
 
@@ -265,13 +264,13 @@ Run `colcon test --packages-select fsds_state_estimation` followed by
 
 ## Perception graph
 
-These are the nodes started in [step 4](#4-start-the-perception-graph). The executables are in `ws/src/fsds_perception/fsds_perception/`. The LiDAR, Point Grey, and stereo camera boxes are the bridge topics in the table above. Each later arrow has a message in `ws/src/fsds_perception_msgs/msg/` with no fields yet. `planning.py` subscribes to every `/perception` topic and publishes `/control_command`.
+These are the nodes started in [step 4](#4-start-the-perception-graph). The executables are in `ws/src/fsds_perception/fsds_perception/`. Lidar, mono, and stereo each have one pipeline node. Each pipeline publishes a cone message in `ws/src/fsds_perception_msgs/msg/` with no fields yet. `planning.py` subscribes to those three `/perception` topics and publishes `/control_command`.
+
+`lidar_pipeline.py` keeps the latest cloud from `/lidar/Lidar1` and `/lidar/Lidar2`. It publishes `/perception/lidar/cones` after both topics have arrived. Ground filtering, cone clustering, and cone reconstruction run inside that one node.
 
 | File | Subscribes | Publishes | Algorithm |
 | --- | --- | --- | --- |
-| `ground_filtering.py` | `/lidar/Lidar1` (`sensor_msgs/msg/PointCloud2`) | `/perception/lidar/ground_filtered` (`fsds_perception_msgs/msg/GroundFiltered`) | Ground filtering, RANSAC |
-| `cone_filtering.py` | `/perception/lidar/ground_filtered` (`GroundFiltered`) | `/perception/lidar/cone_filtered` (`ConeFiltered`) | Cone filtering, DBSCAN |
-| `cone_reconstruction.py` | `/perception/lidar/cone_filtered` (`ConeFiltered`) | `/perception/lidar/cones` (`LidarCones`) | Geometric filtering, then cone reconstruction |
+| `lidar_pipeline.py` | `/lidar/Lidar1`, `/lidar/Lidar2` (`sensor_msgs/msg/PointCloud2`) | `/perception/lidar/cones` (`LidarCones`) | Ground filtering, RANSAC, DBSCAN, geometric filtering, then cone reconstruction |
 | `mono_pipeline.py` | `/fsds/cam1/image_color` (`sensor_msgs/msg/Image`) | `/perception/mono/cones` (`MonoCones`) | YOLO, RektNet, PnP |
 | `stereo_pipeline.py` | `/fsds/cam1/image_color`, `/fsds/cam2/image_color` (`sensor_msgs/msg/Image`) | `/perception/stereo/cones` (`StereoCones`) | SIFT, ZED SDK |
-| `planning.py` | `/perception/lidar/ground_filtered`, `/perception/lidar/cone_filtered`, `/perception/lidar/cones`, `/perception/mono/cones`, `/perception/stereo/cones` | `/control_command` (`fs_msgs/msg/ControlCommand`) | Planning. Lives in `fsds_planning`. |
+| `planning.py` | `/perception/lidar/cones`, `/perception/mono/cones`, `/perception/stereo/cones` | `/control_command` (`fs_msgs/msg/ControlCommand`) | Planning. Lives in `fsds_planning`. |
