@@ -3,14 +3,12 @@
 Sensor inputs are the topics fsds_ros2_bridge already publishes.
 Every later arrow has its own message in fsds_perception_msgs. Those files have no fields yet.
 
-LiDAR (hardware node omitted; Lidar1 stands in for the VLP-32C):
+LiDAR (hardware node omitted; Lidar1 and Lidar2 stand in for the vehicle lidars):
   /lidar/Lidar1                         PointCloud2
-    -> ground_filtering
-  /perception/lidar/ground_filtered     GroundFiltered
-    -> cone_filtering
-  /perception/lidar/cone_filtered       ConeFiltered
-    -> cone_reconstruction
+  /lidar/Lidar2                         PointCloud2
+    -> lidar_pipeline         RANSAC, DBSCAN, reconstruction
   /perception/lidar/cones               LidarCones
+  lidar_pipeline publishes after both lidar topics have arrived.
 
 Mono (hardware node omitted; cam1 stands in for the Point Grey):
   /fsds/cam1/image_color                Image
@@ -26,13 +24,12 @@ Stereo (hardware node omitted; cam1 + cam2 are the pair):
 Planning subscribes to every /perception topic above.
 """
 
-LIDAR_POINTS = '/lidar/Lidar1'
+LIDAR1_POINTS = '/lidar/Lidar1'
+LIDAR2_POINTS = '/lidar/Lidar2'
 MONO_IMAGE = '/fsds/cam1/image_color'
 STEREO_LEFT = '/fsds/cam1/image_color'
 STEREO_RIGHT = '/fsds/cam2/image_color'
 
-LIDAR_GROUND_FILTERED = '/perception/lidar/ground_filtered'
-LIDAR_CONE_FILTERED = '/perception/lidar/cone_filtered'
 LIDAR_CONES = '/perception/lidar/cones'
 MONO_CONES = '/perception/mono/cones'
 STEREO_CONES = '/perception/stereo/cones'

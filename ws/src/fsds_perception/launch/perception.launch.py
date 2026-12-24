@@ -4,9 +4,7 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     names = (
-        'ground_filtering',
-        'cone_filtering',
-        'cone_reconstruction',
+        'lidar_pipeline',
         'mono_pipeline',
         'stereo_pipeline',
     )

@@ -7,8 +7,6 @@ find_package(std_msgs REQUIRED)
 find_package(fs_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
-  msg/GroundFiltered.msg
-  msg/ConeFiltered.msg
   msg/LidarCones.msg
   msg/MonoCones.msg
   msg/StereoCones.msg

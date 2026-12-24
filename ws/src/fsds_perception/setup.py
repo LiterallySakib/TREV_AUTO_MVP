@@ -22,9 +22,7 @@ setup(
     license='Apache-2.0',
     entry_points={
         'console_scripts': [
-            'ground_filtering = fsds_perception.ground_filtering:main',
-            'cone_filtering = fsds_perception.cone_filtering:main',
-            'cone_reconstruction = fsds_perception.cone_reconstruction:main',
+            'lidar_pipeline = fsds_perception.lidar_pipeline:main',
             'mono_pipeline = fsds_perception.mono_pipeline:main',
             'stereo_pipeline = fsds_perception.stereo_pipeline:main',
         ],

@@ -67,21 +67,22 @@ RUN rosdep init || true \
 # which Ubuntu 22.04's packaging 21.3 does not accept. ament_cmake_python then
 # fails while building message packages. Pin setuptools after the other installs.
 RUN pip3 install --no-cache-dir \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
         "numpy<2" \
+        "setuptools==70.3.0" \
+        torch \
+        torchvision \
+        open3d-cpu \
+        ultralytics-opencv-headless \
+        opencv-python-headless \
         msgpack-rpc-python \
         pillow \
         PyYAML \
         pandas \
         matplotlib \
         tqdm \
-        scipy \
-        opencv-python-headless \
-    && pip3 install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
-    && pip3 install --no-cache-dir open3d ultralytics \
-    && pip3 uninstall -y opencv-python opencv-contrib-python || true \
-    && pip3 install --no-cache-dir msgpack-rpc-python \
-    && pip3 install --no-cache-dir opencv-python-headless \
-    && pip3 install --no-cache-dir 'setuptools==70.3.0'
+        scipy
+
 
 # Official desktop-lite 1.2.10 (Fluxbox + TigerVNC + noVNC).
 # https://github.com/devcontainers/features/tree/main/src/desktop-lite
