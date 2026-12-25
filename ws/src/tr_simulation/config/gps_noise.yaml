@@ -1,0 +1,11 @@
+fsds_adapter_node:
+  ros__parameters:
+    gps_noise:
+      enabled: true
+      # Provisional standalone GNSS parameters, per ENU axis in metres.
+      white_xy_std_m: 0.6
+      bias_xy_std_m: 0.8
+      white_z_std_m: 1.2
+      bias_z_std_m: 1.6
+      correlation_time_s: 30.0
+      seed: -1  # Nonnegative values make runs repeatable for identical timestamps.
