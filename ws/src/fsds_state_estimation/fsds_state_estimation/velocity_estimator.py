@@ -12,6 +12,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus
+from std_msgs.msg import Header
 
 from fsds_state_estimation.local_gps import LocalGPS
 from fsds_state_estimation.velocity_ekf import VelocityEKF
@@ -56,6 +57,7 @@ class VelocityEstimator(Node):
         self.pending = []
         self.sequence = itertools.count()
         self.last_stamps = {}
+        self.reset_stamp = 0
         self.reset_filter()
 
         self.output = self.create_publisher(
@@ -71,7 +73,18 @@ class VelocityEstimator(Node):
                 message_type, topic, self.enqueue(topic, priority, handler), qos_profile_sensor_data
             )
         self.create_timer(0.01, self.process_pending)
+        if mode == 'fsds':
+            self.create_subscription(Header, '/perception/sim/reset', self.on_reset, 10)
         self.get_logger().info(f'Velocity input mode: {mode}')
+
+    def on_reset(self, msg):
+        stamp = msg.stamp.sec * 1_000_000_000 + msg.stamp.nanosec
+        if stamp <= self.reset_stamp:
+            return
+        self.reset_stamp = stamp
+        self.pending.clear()
+        self.last_stamps.clear()
+        self.reset_filter()
 
     def reset_filter(self):
         self.filter = VelocityEKF(self.velocity_noise)
@@ -90,7 +103,7 @@ class VelocityEstimator(Node):
     def enqueue(self, topic, priority, handler):
         def receive(message):
             stamp = message.header.stamp.sec * 1_000_000_000 + message.header.stamp.nanosec
-            if stamp > 0 and valid_sample(message):
+            if stamp > 0 and stamp >= self.reset_stamp and valid_sample(message):
                 heapq.heappush(self.pending, (
                     stamp, priority, next(self.sequence), time.monotonic(), topic, handler, message,
                 ))

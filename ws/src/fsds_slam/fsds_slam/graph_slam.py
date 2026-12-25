@@ -72,12 +72,14 @@ class GraphSLAM:
         self.isam = gtsam.ISAM2(params)
         self.pending_values = gtsam.Values()
         self._revisit_pending = False
-        self._frozen_landmarks: dict[int, np.ndarray] | None = None
+        self.map_frozen = False
 
         self.initial = gtsam.Values()
         self.insert_new_value(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
 
     def add_odometry(self, pose_delta: Pose2D, dt: float, twist_variances=None) -> None:
+        if self._revisit_pending or self.map_frozen:
+            return
         sample_sigmas = np.array([
             self.config['odometry']['gaussian_noise_vx_sigma'] * dt,
             self.config['odometry']['gaussian_noise_vy_sigma'] * dt,
@@ -117,6 +119,8 @@ class GraphSLAM:
         self._add_measurements([(bearing, distance)])
 
     def _add_measurements(self, measurements: list[tuple[float, float]]) -> list[ConeAssociation]:
+        if self._revisit_pending or self.map_frozen:
+            return []
         self.scan_index += 1
         if not measurements:
             return []
@@ -135,9 +139,6 @@ class GraphSLAM:
                 associations.append(ConeAssociation(index, deferred[index], 'deferred', True))
                 continue
             if landmark_id is None:
-                if self.map_frozen:
-                    associations.append(ConeAssociation(index, None, 'unmatched', False))
-                    continue
                 landmark_id = self.landmark_index
                 self.insert_new_value(
                     L(landmark_id),
@@ -258,38 +259,21 @@ class GraphSLAM:
         rotation[:2, :2] = self.get_pose_estimate().rotation().matrix()
         return rotation @ self.isam.marginalCovariance(X(self.pose_index)) @ rotation.T
 
-    @property
-    def map_frozen(self) -> bool:
-        return self._frozen_landmarks is not None
-
     def get_landmark_estimates(self) -> dict[int, np.ndarray]:
-        if self._frozen_landmarks is not None:
-            return {index: point.copy() for index, point in self._frozen_landmarks.items()}
         optimized = self.isam.calculateEstimate()
         return {index: optimized.atPoint2(L(index)) for index in range(self.landmark_index)
                 if optimized.exists(L(index))}
 
-    def _freeze_map(self) -> None:
-        landmarks = self.get_landmark_estimates()
-        constraints = gtsam.NonlinearFactorGraph()
-        fixed = gtsam.noiseModel.Constrained.All(2)
-        for index, point in landmarks.items():
-            constraints.add(gtsam.PriorFactorPoint2(L(index), point, fixed))
-        self.isam.update(constraints, gtsam.Values())
-        self._frozen_landmarks = landmarks
-
     def update_isam(self) -> None:
-        if self.graph.size() == 0:
+        if self.map_frozen or self.graph.size() == 0:
             return
 
         self.isam.update(self.graph, self.pending_values)
         if self._revisit_pending:
-            # The closure can move existing poses and landmarks far from their
-            # linearization points. Refresh them before the next scan uses them.
+            # Apply the closure correction to the whole trajectory before stopping.
             self.isam.update(force_relinearize=True)
             self._revisit_pending = False
-            if not self.map_frozen:
-                self._freeze_map()
+            self.map_frozen = True
         self.graph = gtsam.NonlinearFactorGraph()
         self.pending_values = gtsam.Values()
         self.initial = self.isam.calculateEstimate()

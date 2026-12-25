@@ -61,9 +61,13 @@ def send(node, *messages):
     node.process_pending()
 
 
-def test_no_wheel_or_truth_inputs(make_node):
-    node = make_node()
-    assert {s.topic_name for s in node.subscriptions} == {'/imu', '/gss', '/gps'}
+@pytest.mark.parametrize('mode', ['fsds', 'hardware'])
+def test_no_wheel_or_truth_inputs(make_node, mode):
+    node = make_node(mode)
+    expected = {'/imu', '/gss', '/gps'}
+    if mode == 'fsds':
+        expected.add('/perception/sim/reset')
+    assert {s.topic_name for s in node.subscriptions} == expected
 
 
 def test_hardware_starts_moving_without_orientation(make_node):

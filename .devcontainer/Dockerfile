@@ -37,6 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-humble-ament-cmake \
         ros-humble-ament-cmake-auto \
         ros-humble-cv-bridge \
+        ros-humble-foxglove-bridge \
         ros-humble-geometry-msgs \
         ros-humble-rosidl-default-generators \
         ros-humble-rosidl-default-runtime \

@@ -3,6 +3,8 @@ from collections import deque
 from dataclasses import dataclass
 import math
 
+MAX_TRAIL_POSES = 1200
+
 
 @dataclass(frozen=True)
 class Twist:

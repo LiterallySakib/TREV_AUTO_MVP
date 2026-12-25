@@ -1,0 +1,77 @@
+{
+  "configById": {
+    "3D!trevcar": {
+      "title": "Live SLAM",
+      "followTf": "slam_vehicle",
+      "followMode": "follow-pose",
+      "cameraState": {
+        "perspective": true, "distance": 15, "phi": 76, "thetaOffset": 90,
+        "targetOffset": [4, 0, 0.5], "target": [0, 0, 0], "targetOrientation": [0, 0, 0, 1],
+        "fovy": 45, "near": 0.01, "far": 5000
+      },
+      "scene": { "backgroundColor": "#101825", "transforms": { "visible": false } },
+      "topics": {
+        "/slam/markers": { "visible": true },
+        "/slam/observations": { "visible": true },
+        "/slam/ground_truth": { "visible": false },
+        "/slam/path": { "visible": false }
+      },
+      "layers": {
+        "a513fb45-3122-4f2b-a36a-81e1070d52c9": {
+          "instanceId": "a513fb45-3122-4f2b-a36a-81e1070d52c9",
+          "layerId": "foxglove.Grid",
+          "label": "Ground grid",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "slam_map",
+          "size": 400,
+          "divisions": 400,
+          "lineWidth": 1,
+          "color": "#33465d",
+          "position": [0, 0, -0.01],
+          "rotation": [0, 0, 0],
+          "order": 1
+        }
+      }
+    },
+    "3D!trevmap": {
+      "title": "Overhead cone map",
+      "followTf": "slam_map",
+      "followMode": "follow-pose",
+      "cameraState": {
+        "perspective": false, "distance": 92, "phi": 0, "thetaOffset": 0,
+        "targetOffset": [12, 0, 0], "target": [0, 0, 0], "targetOrientation": [0, 0, 0, 1],
+        "fovy": 45, "near": 0.01, "far": 5000
+      },
+      "scene": { "backgroundColor": "#101825", "transforms": { "visible": false } },
+      "topics": {
+        "/slam/markers": { "visible": true },
+        "/slam/ground_truth": { "visible": false },
+        "/slam/path": { "visible": false }
+      },
+      "layers": {}
+    },
+    "Indicator!trevmap": {
+      "title": "Loop closure",
+      "path": "/slam/map_frozen.data",
+      "style": "background",
+      "fallbackColor": "#354154",
+      "fallbackLabel": "Waiting for SLAM",
+      "rules": [
+        { "operator": "=", "rawValue": "true", "color": "#076A59", "label": "Map frozen" },
+        { "operator": "=", "rawValue": "false", "color": "#254F89", "label": "Mapping" }
+      ]
+    }
+  },
+  "layout": {
+    "direction": "row", "splitPercentage": 76,
+    "first": "3D!trevcar",
+    "second": {
+      "direction": "column", "splitPercentage": 86,
+      "first": "3D!trevmap", "second": "Indicator!trevmap"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": { "speed": 1 }
+}

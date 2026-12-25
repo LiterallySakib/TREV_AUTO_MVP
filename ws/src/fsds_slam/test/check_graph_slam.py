@@ -115,7 +115,7 @@ class GraphSLAMAssociationTest(unittest.TestCase):
         self.assertTrue(all(d.status == 'matched' and d.revisit for d in decisions))
         self.assertEqual(self.pending_landmarks(), [L(i) for i in range(len(cones))])
 
-    def test_verified_loop_closure_freezes_cones_but_allows_pose_correction(self):
+    def test_verified_loop_closure_finishes_mapping_and_stops_localization(self):
         cones = [(3, -2), (4, 1.8), (6, -2.2), (7, 1.9), (9, -2.3), (10, 1.85), (13, -2.2)]
         self.seed_map(*cones)
         for _ in range(20):
@@ -126,18 +126,23 @@ class GraphSLAMAssociationTest(unittest.TestCase):
         self.slam.update_isam()
         self.assertTrue(self.slam.map_frozen)
         frozen = self.slam.get_landmark_estimates()
+        final_pose = self.slam.get_pose_estimate()
+        self.assertGreater(final_pose.x(), 0.5)  # The closure correction was applied.
+        indices = (self.slam.pose_index, self.slam.scan_index, self.slam.landmark_index)
+        factors = self.slam.isam.getFactorsUnsafe().size()
 
         self.slam.add_odometry(Pose2D(0.9, 0.0, 0.0), 0.1)
-        true_x = 1.6
-        predicted_error = abs(self.slam.get_pose_estimate().x() - true_x)
-        later = [ConeObservation(x - true_x, y) for x, y in frozen.values()]
+        later = [ConeObservation(x - 1.6, y) for x, y in frozen.values()]
         decisions = self.slam.add_observations([*later, ConeObservation(2.0, -12.0)])
+        self.slam.add_observation(3.0, 0.0)
+        self.slam.add_observations([])
         self.slam.update_isam()
 
-        self.assertTrue(all(decision.status == 'matched' for decision in decisions[:-1]))
-        self.assertEqual((decisions[-1].status, decisions[-1].landmark_id), ('unmatched', None))
-        self.assertLess(abs(self.slam.get_pose_estimate().x() - true_x), predicted_error)
-        self.assertEqual(self.slam.landmark_index, len(cones))
+        self.assertEqual(decisions, [])
+        self.assertEqual((self.slam.pose_index, self.slam.scan_index, self.slam.landmark_index), indices)
+        self.assertEqual(self.slam.isam.getFactorsUnsafe().size(), factors)
+        self.assertEqual(self.slam.graph.size(), 0)
+        self.assertTrue(self.slam.get_pose_estimate().equals(final_pose, 1e-12))
         for index, point in frozen.items():
             np.testing.assert_array_equal(self.slam.get_landmark_estimates()[index], point)
             np.testing.assert_allclose(self.slam.initial.atPoint2(L(index)), point, rtol=0, atol=1e-10)

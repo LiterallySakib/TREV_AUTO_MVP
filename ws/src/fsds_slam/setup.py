@@ -8,7 +8,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package]),
         ('share/' + package, ['package.xml']),
-        ('share/' + package + '/config', ['config/slam.yaml']),
+        ('share/' + package + '/config', ['config/slam.yaml', 'config/TREV Cone SLAM.json']),
         ('share/' + package + '/launch', ['launch/simulated_cones.launch.py', 'launch/slam.launch.py']),
     ],
     install_requires=['setuptools', 'PyYAML'],

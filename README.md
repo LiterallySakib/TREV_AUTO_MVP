@@ -1,6 +1,9 @@
 # FSDS + ROS 2 Humble
 
-The simulator runs on Windows. ROS 2 Humble runs in Docker and talks to it on port 41451. Graphs and camera views open in a browser desktop at http://localhost:6080 (password `vscode`).
+The simulator runs on Windows. ROS 2 Humble runs in Docker and connects to
+FSDS on port `41451`. The [one-command launcher](#one-command-slam-and-foxglove-session)
+starts the live SLAM stack and serves it to Foxglove at `ws://127.0.0.1:8765`.
+The container desktop for RViz and rqt is at `http://localhost:6080` with password `vscode`.
 
 ## PC requirements
 
@@ -68,6 +71,27 @@ Download [fsds-v2.2.0-windows.zip](https://github.com/FS-Driverless/Formula-Stud
 ---
 
 ## Workflow after setup
+
+### One-command SLAM and Foxglove session
+
+With Docker Desktop running, open Windows PowerShell at the repository root:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run-fsds.ps1
+```
+
+The launcher opens FSDS with the repo's sensor settings and starts SLAM and
+Foxglove. Click **Run simulation** in FSDS. The launcher waits for the simulator
+RPC port before starting the ROS bridge. All the launch logs appear in the same
+terminal. If FSDS is installed elsewhere, add `-SimulatorPath` with the full
+path to its `FSDS.exe`.
+
+In Foxglove, connect to `ws://127.0.0.1:8765` and import the
+[TREV Cone SLAM layout](ws/src/fsds_slam/config/TREV%20Cone%20SLAM.json) once.
+Press **Ctrl+C** in the launcher terminal to stop its ROS processes. Close FSDS
+when you're done. Docker stays available for the next run.
+
+The steps below are useful when running the components separately.
 
 ### 1. Start the container
 
@@ -162,7 +186,9 @@ A host terminal does not have `rqt_graph`.
 | **FSDS** | `/gps` | `sensor_msgs/msg/NavSatFix` | Latitude, longitude, and altitude. |
 | **FSDS** | `/gss` | `geometry_msgs/msg/TwistWithCovarianceStamped` | Exact simulated ground velocity. The velocity estimator adds sensor noise in FSDS mode. |
 | **Ours** | `/state_estimation/velocity` | `geometry_msgs/msg/TwistWithCovarianceStamped` | EKF forward and left velocity in m/s and yaw rate in rad/s. Included in the SLAM launch. |
-| **Ours** | `/slam/pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Local vehicle pose and planar covariance in `slam_map`. |
+| **Ours** | `/slam/pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Local vehicle pose and planar covariance in `slam_map`. Ends at loop closure. |
+| **Ours** | `/slam/path` | `nav_msgs/msg/Path` | Up to 1,200 optimized poses in `slam_map`. |
+| **Ours** | `/slam/markers` | `visualization_msgs/msg/MarkerArray` | Track-colored cone boxes and green vehicle box for Foxglove. |
 | **Ours** | `/slam/cone_map` | `fsds_perception_msgs/msg/ConeDetections` | Optimized cone locations in `slam_map`, with first-observed colors. |
 | **Ours** | `/slam/map_frozen` | `std_msgs/msg/Bool` | True after the first verified loop closure. |
 | **FSDS** | `/wheel_states` | `fs_msgs/msg/WheelStates` | Per-wheel rpm, rotation angle, and steering angle. |
@@ -220,8 +246,9 @@ Next session starts at [Workflow after setup](#workflow-after-setup).
 The SLAM node integrates the velocity estimator's body twist and corrects the
 pose with vehicle-relative cone detections. The graph associates observations
 using Mahalanobis distance, checks loop closures against the cone layout and
-freezes the map on the first verified closure. Later matches still correct the
-pose. Only the simulated cone publisher subscribes to the testing topics.
+freezes the map and trajectory on the first verified closure. This ends both
+mapping and localization. Only the simulated cone publisher subscribes to the
+testing topics.
 
 ### Build and test
 
@@ -256,7 +283,7 @@ instances first to avoid duplicate publishers.
 
 ```bash
 source /workspaces/fsds_ros2/ws/install/setup.bash
-ros2 launch fsds_slam slam.launch.py
+ros2 launch fsds_slam slam.launch.py foxglove:=true
 ```
 
 In another container shell, start the bridge with testing topics enabled.
@@ -267,8 +294,23 @@ ros2 launch fsds_ros2_bridge fsds_ros2_bridge.launch.py host:=host.docker.intern
 ```
 
 Wait for `Received track` in the launch terminal. If the track was missed,
-restart the bridge while the publisher is listening. Check the outputs in a
-third container shell while driving.
+restart the bridge while the publisher is listening. Connect Foxglove to
+`ws://127.0.0.1:8765` and import the [TREV Cone SLAM layout](ws/src/fsds_slam/config/TREV%20Cone%20SLAM.json).
+
+1. Drive in FSDS. While the indicator reads **Mapping**, the green box follows the
+   estimated vehicle pose over the ground grid. The box and chase camera
+   interpolate between estimates at up to 60 Hz, about one SLAM update behind.
+2. When SLAM verifies a previously seen cone layout, it applies the loop
+   correction and shows **Map frozen**. Crossing the start line alone does
+   not trigger closure.
+3. The vehicle box and cones stay fixed even if you keep driving or lose
+   sensor data. SLAM stops publishing live poses and repeats the final scene
+   once per second with its original timestamps so Foxglove can reconnect.
+   Press **Backspace** in FSDS to return to the start. When simulator odometry
+   shows the reset jump, SLAM starts a fresh run and Foxglove clears the old
+   markers. A reset at almost the same pose may not produce a detectable jump.
+
+Check these outputs in a third container shell while mapping.
 
 ```bash
 ros2 topic echo /slam/pose --once
@@ -285,15 +327,16 @@ over each interval, with the noise floors from `slam.yaml`.
 
 - The first valid velocity sets the origin and heading of `slam_map`. This
   local frame has no alignment to the FSDS world. Pose and cone map messages
-  share a timestamp. No TF transform is published.
+  retain their estimation timestamps. The `slam_vehicle` display transform
+  uses interpolated timestamps while the car is moving.
 - SLAM interpolates twists at scan times, integrates turns and lateral motion,
   and skips duplicate or already processed timestamps. With no scans it
   advances by velocity alone at 10 Hz after allowing 50 ms for late scans.
   A pose by itself does not confirm that the track was received.
-- Output stops when velocity stops. If the next velocity stamp jumps ahead by
+- Before closure, output stops when velocity stops. If the next velocity stamp jumps ahead by
   more than `velocity_timeout_s` (0.2 s by default), SLAM discards the old
   map and starts over. Check pose age before use. Restart the stack after
-  resetting the car, changing tracks or moving the sensor clock backward.
+  changing tracks or moving the sensor clock backward.
 
 ### Simulated cone detections
 
