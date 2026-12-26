@@ -4,7 +4,8 @@ import math
 import statistics
 import unittest
 
-from tr_simulation.gps_noise_model import GPSNoiseModel, offset_position
+from tr_simulation.gps_noise_model import GPSNoiseModel, GPS_PROFILES
+from tr_simulation.gps_noise_model import native_position_covariance, offset_position
 
 
 class TestGPSNoiseModel(unittest.TestCase):
@@ -25,17 +26,37 @@ class TestGPSNoiseModel(unittest.TestCase):
         self.assertEqual(model.sample(0), (0.0, 0.0, 0.0))
         self.assertEqual(model.sample(100_000_000), (0.0, 0.0, 0.0))
         covariance = [0.04, 0.0, 0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.09]
-        self.assertEqual(model.position_covariance(covariance), covariance)
+        self.assertEqual(model.position_covariance(covariance),
+                         native_position_covariance(covariance))
 
     def test_covariance(self):
         """Report the added white and stationary bias variances per ENU axis."""
         model = GPSNoiseModel()
         native = [0.0016, 0.0, 0.0, 0.0, 0.0016, 0.0, 0.0, 0.0, 0.0016]
         result = model.position_covariance(native)
-        self.assertAlmostEqual(result[0], 1.0016)
-        self.assertAlmostEqual(result[4], 1.0016)
-        self.assertAlmostEqual(result[8], 4.0016)
+        self.assertAlmostEqual(result[0], 1.0 + (0.0016 / 18.) ** 2)
+        self.assertAlmostEqual(result[4], 1.0 + (0.0016 / 18.) ** 2)
+        self.assertAlmostEqual(result[8], 4.0 + (0.0016 / 9.) ** 2)
         self.assertEqual(native[0], 0.0016)  # Input covariance is not mutated.
+
+    def test_profiles(self):
+        """RTK has centimetre-scale marginal uncertainty rather than metre-scale."""
+        native = [0.0016, 0., 0., 0., 0.0016, 0., 0., 0., 0.0016]
+        standalone = GPSNoiseModel(**GPS_PROFILES['standalone'])
+        rtk = GPSNoiseModel(**GPS_PROFILES['rtk'])
+        self.assertAlmostEqual(standalone.position_covariance(native)[0],
+                               1.0 + (0.0016 / 18.) ** 2)
+        self.assertAlmostEqual(rtk.position_covariance(native)[0],
+                               0.02 ** 2 + 0.03 ** 2 + (0.0016 / 18.) ** 2)
+        self.assertLess(math.sqrt(rtk.position_covariance(native)[0]), 0.04)
+
+    def test_native_covariance(self):
+        """The FSDS source uses the squared dilution divided by 18 or 9 as sigma."""
+        native = [0.0016, 0., 0., 0., 0.0016, 0., 0., 0., 0.0016]
+        result = native_position_covariance(native)
+        self.assertAlmostEqual(result[0], (0.04 ** 2 / 18.) ** 2, places=15)
+        self.assertAlmostEqual(result[8], (0.04 ** 2 / 9.) ** 2, places=15)
+        self.assertEqual(native_position_covariance([0.] * 9), result)
 
     def test_white_noise_and_bias(self):
         """Verify marginal variance and distinguish jitter from persistent bias."""

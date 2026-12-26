@@ -1,0 +1,28 @@
+fsds_adapter_node:
+  ros__parameters:
+    # Provisional additional transport delay. Acquisition timestamps are unchanged.
+    timing:
+      imu_latency_s: 0.005
+      gps_latency_s: 0.1
+      gss_latency_s: 0.01
+    # Provisional two-axis optical ground speed model.
+    gss_noise:
+      white_std_m_s: 0.32
+      scale_std: 0.005  # Fractional standard deviation per axis, fixed per run.
+      seed: -1  # Set a nonnegative integer for repeatable draws.
+    mounts:
+      # FSDS car origin, assuming the vehicle axes are forward/left/up.
+      # All sensors are colocated and aligned here until TREV measurements exist.
+      parent_frame: fsds/FSCar
+      imu:
+        frame: imu_link
+        position_m: [0.0, 0.0, 0.0]
+        rpy_deg: [0.0, 0.0, 0.0]
+      gps:
+        frame: gps_link
+        position_m: [0.0, 0.0, 0.0]
+        rpy_deg: [0.0, 0.0, 0.0]
+      gss:
+        frame: gss_link
+        position_m: [0.0, 0.0, 0.0]
+        rpy_deg: [0.0, 0.0, 0.0]

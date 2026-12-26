@@ -1,0 +1,10 @@
+fsds_adapter_node:
+  ros__parameters:
+    imu_noise:
+      # Provisional startup bias standard deviations, per axis.
+      # Set to 0.0 to isolate the original FSDS noise model.
+      accel_startup_std_m_s2: 0.05
+      gyro_startup_std_rad_s: 0.005
+      # Estimated time the native IMU has been running before adapter startup.
+      native_bias_prior_s: 0.0
+      seed: -1  # Nonnegative values make the startup bias reproducible.

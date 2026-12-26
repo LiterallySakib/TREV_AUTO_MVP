@@ -4,6 +4,31 @@ import math
 import random
 
 
+# Provisional per-axis sigmas in metres; not hardware calibration values.
+GPS_PROFILES = {
+    'standalone': dict(white_xy=0.6, bias_xy=0.8, white_z=1.2, bias_z=1.6,
+                       correlation_time_s=30.0),
+    'rtk': dict(white_xy=0.02, bias_xy=0.03, white_z=0.04, bias_z=0.06,
+                correlation_time_s=30.0),
+}
+
+
+def native_position_covariance(reported):
+    """Correct the actual FSDS v2.2.0 Gaussian variance in ENU coordinates.
+
+    GpsSimple.hpp passes eph squared / 18 (epv squared / 9 vertically)
+    as the Gaussian *standard deviation*. The bridge reports eph/epv squared.
+    The stationary offset has the same marginal variance as moving noise.
+    """
+    result = [0.] * 9
+    for index, denominator in ((0, 18.), (4, 18.), (8, 9.)):
+        value = reported[index]
+        if not math.isfinite(value) or value <= 0.0:
+            value = 0.04 ** 2  # Native v2.2.0 default eph/epv, if not reported.
+        result[index] = (value / denominator) ** 2
+    return result
+
+
 class GPSNoiseModel:
     """Generate GPS position errors in local east, north and up coordinates."""
 
@@ -16,6 +41,8 @@ class GPSNoiseModel:
             raise ValueError('GPS noise standard deviations must be finite and nonnegative')
         if not math.isfinite(correlation_time_s) or correlation_time_s <= 0.0:
             raise ValueError('GPS bias correlation time must be finite and positive')
+        if seed < -1:
+            raise ValueError('GPS seed must be -1 or nonnegative')
 
         self.correlation_time_s = correlation_time_s
         self.rng = random.Random(None if seed == -1 else seed)
@@ -44,13 +71,10 @@ class GPSNoiseModel:
                      for bias, sigma in zip(self.bias, self.white_std))
 
     def position_covariance(self, covariance):
-        """Add the per-fix marginal error variance to the native ENU covariance."""
-        result = list(covariance)
+        """Combine corrected native variance with the adapter's marginal variance."""
+        result = native_position_covariance(covariance)
         for index, white, bias in zip((0, 4, 8), self.white_std, self.bias_std):
-            native = result[index]
-            if not math.isfinite(native) or native < 0.0:
-                native = 0.0
-            result[index] = native + white ** 2 + bias ** 2
+            result[index] += white ** 2 + bias ** 2
         return result
 
 
