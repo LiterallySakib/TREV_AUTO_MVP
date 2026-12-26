@@ -1,4 +1,5 @@
 from copy import deepcopy
+import math
 
 import rclpy
 from rclpy.node import Node
@@ -64,7 +65,29 @@ class FSDSAdapterNode(Node):
         )
 
     def imu_callback(self, msg):
-        self.imu_publisher.publish(msg)
+        # FSDS v2.2.0 subtracts +g in its ENU world frame instead of -g.
+        # Add 2g along world-up, expressed in the original IMU body frame.
+        q = msg.orientation
+        norm = math.hypot(q.x, q.y, q.z, q.w)
+        if not math.isfinite(norm) or norm < 1e-12:
+            self.get_logger().warning('Ignoring IMU sample with invalid orientation',
+                                      throttle_duration_sec=5.0)
+            return
+        x, y, z, w = (component / norm for component in (q.x, q.y, q.z, q.w))
+        two_g = 2.0 * 9.80665
+        imu_msg = deepcopy(msg)
+        imu_msg.linear_acceleration.x += two_g * (2.0 * (x * z - w * y))
+        imu_msg.linear_acceleration.y += two_g * (2.0 * (y * z + w * x))
+        imu_msg.linear_acceleration.z += two_g * (1.0 - 2.0 * (x * x + y * y))
+
+        # A raw six-axis IMU does not measure absolute orientation. FSDS
+        # supplies the true orientation, so do not expose it to autonomy.
+        imu_msg.orientation.x = 0.0
+        imu_msg.orientation.y = 0.0
+        imu_msg.orientation.z = 0.0
+        imu_msg.orientation.w = 1.0
+        imu_msg.orientation_covariance = [-1.0] + [0.0] * 8
+        self.imu_publisher.publish(imu_msg)
 
     def gps_callback(self, msg):
         if (not self.gps_noise_enabled or msg.status.status < NavSatStatus.STATUS_FIX
